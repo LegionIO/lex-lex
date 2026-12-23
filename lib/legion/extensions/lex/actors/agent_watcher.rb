@@ -4,18 +4,18 @@ module Legion
   module Extensions
     module Lex
       module Actor
-        class AgentWatcher < Legion::Extensions::Actors::Every # rubocop:disable Legion/Extension/EveryActorRequiresTime
+        class AgentWatcher < Legion::Extensions::Actors::Every
           def runner_class
             self.class
           end
 
-          def time = 30
+          def time = settings[:agent_watch_interval_seconds]
           def run_now? = false
           def use_runner? = false
           def check_subtask? = false
           def generate_task? = false
 
-          def action(**_opts)
+          def action(**)
             current = Legion::Extensions.instance_variable_get(:@load_yaml_agents) || []
             reloaded = 0
 

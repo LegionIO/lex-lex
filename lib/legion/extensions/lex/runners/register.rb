@@ -1,90 +1,75 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/lex/helpers/registration'
+
 module Legion
   module Extensions
     module Lex
       module Runners
         module Register
-          include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
+          include Legion::Extensions::Helpers::Lex
 
-          def save(opts:, **_options)
-            # Normalize: support both single hash (legacy) and array of hashes (batched)
-            extensions_to_register = if opts.is_a?(Array)
-                                       opts.filter_map { |o| o.is_a?(Hash) ? o : nil }
-                                     elsif opts.is_a?(Hash) && !opts.empty?
-                                       [opts]
-                                     else
-                                       []
-                                     end
+          def save(opts:, **)
+            batch = opts.is_a?(Array) ? opts : [opts]
+            return { success: false, reason: 'no opts provided' } if batch.empty? || opts.nil? || opts == {}
+            return { success: false, reason: 'invalid registration' } unless batch.all?(Hash)
 
-            return { success: false, reason: 'no opts provided' } if extensions_to_register.empty?
+            extensions = batch.reject(&:empty?).map { |runners| descriptor(runners: runners) }
+            return { success: false, reason: 'no opts provided' } if extensions.empty?
+            return { success: false, reason: 'invalid registration' } if extensions.any?(&:nil?)
+            return { success: false, reason: 'conflicting namespaces' } if conflicting_namespaces?(extensions: extensions)
 
-            # Single-extension call: return the result directly (preserves extension_id for backward compat)
-            if extensions_to_register.length == 1
-              return register_single_extension(extensions_to_register.first)
-            end
+            components = Legion::Extensions::Lex::Helpers::Registration.loaded_components
+            registration = Legion::Extensions::Lex::Helpers::Registration.new(components: components)
+            counts = registration.save(extensions: extensions)
+            return { success: false, reason: 'registration cancelled' } unless counts
 
-            log.unknown "save(batch: #{extensions_to_register.length} extensions)"
-
-            total_runners = 0
-            total_functions = 0
-
-            extensions_to_register.each do |runner_hash|
-              result = register_single_extension(runner_hash)
-              if result[:success]
-                total_runners += result[:runners]
-                total_functions += result[:functions]
-              end
-            rescue StandardError => e
-              log.error "[Register] failed to register extension: #{e.message}"
-            end
-
-            { success: true, extensions: extensions_to_register.length, runners: total_runners, functions: total_functions }
+            log.info "[lex] registered extensions=#{counts[:extensions]} runners=#{counts[:runners]} functions=#{counts[:functions]}"
+            key = extensions.one? ? :extension_id : :extensions
+            { success: true, **counts.slice(key, :runners, :functions) }
           end
 
-          def register_single_extension(runner_hash)
-            extension_id = nil
-            runners_created = 0
-            functions_created = 0
+          private
 
-            runner_hash.each do |runner_name, runner_opts|
-              next unless runner_opts.is_a?(Hash)
+          def conflicting_namespaces?(extensions:)
+            extensions.group_by { |entry| entry[:name] }.any? { |_, group| group.map { |entry| entry[:namespace] }.uniq.size > 1 }
+          end
 
-              if extension_id.nil?
-                ext_result = Extension.create(
-                  name:      runner_opts[:extension_name],
-                  namespace: runner_opts[:extension_class].to_s
-                )
-                return { success: false, error: 'extension creation failed' } if ext_result[:extension_id].nil?
+          def descriptor(runners:)
+            entries = runners.select { |_, info| info.is_a?(Hash) }
+            first = entries.values.first
+            return unless first
 
-                extension_id = ext_result[:extension_id]
-              end
+            name = first[:extension_name].to_s
+            namespace = first[:extension_class].to_s
+            return if name.empty? || namespace.empty?
 
-              runner_result = Runner.create(
-                extension_id: extension_id,
-                name:         runner_name.to_s,
-                namespace:    runner_opts[:runner_class].to_s
-              )
-              runner_id = runner_result[:runner_id]
-              runners_created += 1
+            return unless entries.all? { |key, info| valid_runner?(key: key.to_s, info: info, name: name, namespace: namespace) }
 
-              next unless runner_opts[:class_methods].is_a?(Hash)
+            { name: name, namespace: namespace, runners: entries }
+          end
 
-              runner_opts[:class_methods].each do |func_name, func_opts|
-                formatted = (Function.build_args(raw_args: func_opts[:args])[:formatted_args] if func_opts.is_a?(Hash) && func_opts[:args])
+          def valid_runner?(key:, info:, name:, namespace:)
+            target = info[:runner_class].to_s
+            info[:extension_name].to_s == name && info[:extension_class].to_s == namespace &&
+              !key.empty? && !target.empty? && info.fetch(:runner_name, key).to_s == key &&
+              (!target.start_with?('Legion::Extensions::') || target.start_with?("#{namespace}::Runners::")) &&
+              (!info[:settings_path] || info[:settings_path].is_a?(Array)) &&
+              valid_methods?(methods: info[:class_methods])
+          end
 
-                Function.create(
-                  runner_id:      runner_id,
-                  name:           func_name.to_s,
-                  formatted_args: formatted
-                )
-                functions_created += 1
-              end
+          def valid_methods?(methods:)
+            methods.nil? || (methods.is_a?(Hash) && methods.all? do |name, details|
+              !name.to_s.empty? && details.is_a?(Hash) && valid_arguments?(args: details.fetch(:args, []))
+            end)
+          end
+
+          def valid_arguments?(args:)
+            args.is_a?(Array) && args.all? do |argument|
+              argument.is_a?(Array) && argument.size.between?(1, 2) &&
+                %w[req opt rest keyreq key keyrest nokey block].include?(argument.first.to_s) &&
+                (argument[1].nil? || argument[1].is_a?(String) || argument[1].is_a?(Symbol))
             end
-
-            { success: true, extension_id: extension_id, runners: runners_created, functions: functions_created }
-          rescue StandardError => e
-            { success: false, error: e.message }
           end
         end
       end

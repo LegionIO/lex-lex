@@ -65,6 +65,18 @@ RSpec.describe Legion::Extensions::Lex::Actor::Sync do
         result = actor_class.instance_method(:enabled?).bind_call(instance)
         expect(result).to be true
       end
+
+      it 'lets the normal registration subscriber own boot when the host publishes its catalog' do
+        allow(Legion::Extensions).to receive(:registration_runners)
+        allow(instance).to receive(:transport_connected?).and_return(true)
+        expect(instance.enabled?).to be(false)
+      end
+
+      it 'still syncs a data-connected node with transport disabled' do
+        allow(Legion::Extensions).to receive(:registration_runners)
+        allow(instance).to receive(:transport_connected?).and_return(false)
+        expect(instance.enabled?).to be(true)
+      end
     end
 
     context 'when Legion::Settings is defined and data is not connected' do
@@ -83,9 +95,8 @@ RSpec.describe Legion::Extensions::Lex::Actor::Sync do
         allow(Legion::Settings).to receive(:[]).with(:data).and_raise(StandardError, 'no settings')
       end
 
-      it 'returns false' do
-        result = actor_class.instance_method(:enabled?).bind_call(instance)
-        expect(result).to be false
+      it 'propagates the original error to the framework' do
+        expect { instance.enabled? }.to raise_error(StandardError, 'no settings')
       end
     end
   end

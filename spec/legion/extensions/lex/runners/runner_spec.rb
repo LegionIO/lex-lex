@@ -18,7 +18,7 @@ RSpec.describe Legion::Extensions::Lex::Runners::Runner do
       runner.create(extension_id: extension_id, name: 'request', namespace: 'NS1')
       result = runner.create(extension_id: extension_id, name: 'request', namespace: 'NS2')
       expect(result[:success]).to be true
-      expect(Legion::Data::Model::Runner.records.size).to eq 1
+      expect(Legion::Data::Model::Runner.count).to eq 1
     end
 
     it 'defaults queue and uri to name' do

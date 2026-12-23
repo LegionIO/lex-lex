@@ -27,16 +27,14 @@ module Legion
             false
           end
 
-          def enabled? # rubocop:disable Legion/Extension/ActorEnabledSideEffects
-            return false unless defined?(Legion::Settings)
-
-            Legion::Settings[:data][:connected] == true
-          rescue StandardError => _e
-            false
+          # Hosts before 1.9.65 do not publish the boot catalog. Retire this
+          # fallback when all supported hosts publish registration_runners.
+          def enabled? # rubocop:disable Legion/Extension/ActorEnabledSideEffects -- both connection predicates read settings only.
+            data_connected? == true && !(Legion::Extensions.respond_to?(:registration_runners) && transport_connected?)
           end
 
           def delay
-            5.0
+            settings[:sync_delay_seconds]
           end
         end
       end

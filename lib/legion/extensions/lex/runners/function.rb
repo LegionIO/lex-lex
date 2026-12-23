@@ -5,80 +5,58 @@ module Legion
     module Lex
       module Runners
         module Function
-          include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
+          include Legion::Extensions::Helpers::Lex
 
-          RESERVED_ARG_NAMES = %w[opts options].freeze
+          RESERVED_ARG_NAMES = %w[opts options * ** &].freeze
 
           def create(runner_id:, name:, active: true, **opts)
-            existing = find_cached_function(name, runner_id)
-            return update(function_id: existing.values[:id], name: name, active: active, **opts) if existing # rubocop:disable Legion/Extension/RunnerReturnHash
+            existing = Legion::Data::Model::Function.where(runner_id: runner_id, name: name.to_s).first
+            return update(function_id: existing.id, active: active, **opts) if existing # rubocop:disable Legion/Extension/RunnerReturnHash
 
             insert = { runner_id: runner_id, name: name.to_s, active: active }
             insert[:args] = json_dump(opts[:formatted_args]) if opts.key?(:formatted_args)
-
             id = Legion::Data::Model::Function.insert(insert)
-            reload_static_caches
+            Legion::Data.reload_static_cache
             { success: true, function_id: id }
           end
 
           def update(function_id:, **opts)
-            function = Legion::Data::Model::Function[function_id]
-            return { success: false, reason: 'function not found' } if function.nil?
+            rows = Legion::Data::Model::Function.where(id: function_id)
+            function = rows.first
+            return { success: false, reason: 'function not found' } unless function
 
-            changes = {}
-            changes[:active] = opts[:active] if opts.key?(:active) && function.values[:active] != opts[:active]
-
-            if opts.key?(:formatted_args)
-              args = json_dump(opts[:formatted_args])
-              changes[:args] = args unless args == function.values[:args]
-            end
-
+            changes = opts.slice(:active)
+            changes[:args] = json_dump(opts[:formatted_args]) if opts.key?(:formatted_args)
+            changes.reject! { |key, value| function.values[key] == value }
             return { success: true, changed: false, function_id: function_id } if changes.empty?
 
-            function.update(changes)
-            reload_static_caches
+            rows.update(changes)
+            Legion::Data.reload_static_cache
             { success: true, changed: true, updates: changes, function_id: function_id }
           end
 
-          def get(function_id:, **_opts)
-            record = Legion::Data::Model::Function[function_id]
-            return { success: false, reason: 'not found' } if record.nil?
+          def get(function_id:, **)
+            record = Legion::Data::Model::Function.where(id: function_id).first
+            return { success: false, reason: 'not found' } unless record
 
             { success: true, values: record.values }
           end
 
-          def delete(function_id:, **_opts)
-            record = Legion::Data::Model::Function[function_id]
-            return { success: false, reason: 'not found' } if record.nil?
+          def delete(function_id:, **)
+            return { success: false, reason: 'not found' } if Legion::Data::Model::Function.where(id: function_id).delete.zero?
 
-            record.delete
-            reload_static_caches
+            Legion::Data.reload_static_cache
             { success: true, function_id: function_id }
           end
 
-          def build_args(raw_args:, **_opts)
+          def build_args(raw_args:, **)
             args = {}
-            raw_args.each do |arg|
-              args[arg[1]] = arg[0] unless RESERVED_ARG_NAMES.include?(arg[1].to_s)
+            raw_args.each do |kind, name|
+              next if %w[rest keyrest block].include?(kind.to_s)
+
+              args[name] = kind unless name.nil? || RESERVED_ARG_NAMES.include?(name.to_s)
             end
             { success: true, formatted_args: args }
-          end
-
-          private
-
-          def find_cached_function(name, runner_id)
-            model = Legion::Data::Model::Function
-            if model.respond_to?(:cache) && model.respond_to?(:all)
-              model.all.find { |f| f.values[:name] == name.to_s && f.values[:runner_id] == runner_id }
-            else
-              model.where(name: name.to_s, runner_id: runner_id).first
-            end
-          end
-
-          def reload_static_caches
-            [Legion::Data::Model::Extension, Legion::Data::Model::Runner, Legion::Data::Model::Function].each do |m|
-              m.load_cache if m.respond_to?(:load_cache)
-            end
           end
         end
       end
