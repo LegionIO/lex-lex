@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.7] - 2026-12-23
+
+### Fixed
+- Accept both a single runner hash and batches from `LexRegister`. Preserve the single-extension result and reject malformed batches before writing.
+- Register loaded nested components with their owning namespaces, generated routing prefixes and local-only function policies. Preserve existing IDs, disabled records and custom routes.
+- Consume catalog messages without creating parentless subtasks. Use the one-shot sync only on older hosts without native boot registration.
+- Respect the declared exchange independently of a runner's routing prefix, including native routes bound to shared exchanges.
+- Preserve name-based Dynamic delivery for legacy descriptors without route metadata. Replaying them leaves existing explicit routes intact.
+- Read current rows through Data models and refresh static caches after registration so stale or frozen cache entries cannot break writes.
+- Exclude forwarding arguments such as `**metadata` from CLI prompts.
+
+### Changed
+- Batch inserts and changes in one transaction per delivery. Cancel and roll back an interrupted registration between batches.
+- Configure the registration batch size, startup sync delay and YAML watcher interval under `extensions.lex`.
+- Require `legion-data` 1.6.11 or later for function visibility, runner uniqueness and routing keys.
+
 ## [0.3.6] - 2026-05-27
 
 ### Changed
