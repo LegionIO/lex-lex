@@ -41,6 +41,11 @@ The exchange and the routing prefix are independent. For example, a runner
 can use `lex.service.inner.runners.work` on the shared `task` exchange.
 Literal subscriptions can have their own transport bindings.
 
+An older producer can send raw builder descriptors with `settings_path` and
+no routing metadata. For a new entry this keeps the original extension-name
+exchange and the `extension.runner.function` key used by Dynamic. A replay
+keeps any route already registered by a newer host.
+
 Earlier hosts use the one-shot sync actor. To reconcile active components
 explicitly, call `Legion::Extensions::Lex::Runners::Sync.sync`. It returns
 `success`, `synced`, `created` and `updated` for the extension rows. This operation

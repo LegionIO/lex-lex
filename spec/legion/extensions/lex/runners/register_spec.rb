@@ -100,10 +100,49 @@ RSpec.describe Legion::Extensions::Lex::Runners::Register do
         request: {
           extension_name: 'service_nested', extension_class: 'Legion::Extensions::Service::Nested',
           settings_path: %i[service nested], runner_name: 'request',
+          routing_key: 'lex.service.nested.runners.request',
           runner_class: 'Legion::Extensions::Service::Nested::Runners::Request',
           class_methods: { get: { args: [%i[keyreq path], %i[keyrest **]] }, ping: { args: [], remote_invocable: false } }
         }
       }
+    end
+
+    it 'preserves the name exchange for a legacy builder hash even when it supplies a settings path' do
+      component[:request].delete(:routing_key)
+      [component, [component]].each do |payload|
+        result = runner.save(opts: Legion::JSON.load(Legion::JSON.dump(payload)))
+        expect(result[:success]).to be(true)
+        record = Legion::Data::Model::Runner.first
+        expect(record.extension.exchange).to eq 'service_nested'
+        expect(record.queue).to eq 'request'
+        expect(record.routing_key).to be_nil
+      end
+    end
+
+    it 'keeps existing bound destinations on a later metadata-free registration' do
+      component[:request][:exchange] = 'task'
+      runner.save(opts: component)
+      runner.save(opts: [component.transform_values { |info| info.except(:exchange, :routing_key) }])
+      record = Legion::Data::Model::Runner.first
+      expect(record.extension.exchange).to eq 'task'
+      expect(record.routing_key).to eq 'lex.service.nested.runners.request'
+    end
+
+    it 'replaces a generated route when the host confirms a catalog binding' do
+      runner.save(opts: component)
+      id = Legion::Data::Model::Runner.first.id
+      component[:request].merge!(exchange: 'service_nested', routing_key: 'service_nested.request')
+      runner.save(opts: component)
+      record = Legion::Data::Model::Runner[id]
+      expect(record.extension.exchange).to eq 'service_nested'
+      expect(record.routing_key).to eq 'service_nested.request'
+
+      component[:request].delete(:exchange)
+      component[:request][:routing_key] = 'lex.service.nested.runners.request'
+      runner.save(opts: component)
+      restored = Legion::Data::Model::Runner[id]
+      expect(restored.extension.exchange).to eq 'lex.service.nested'
+      expect(restored.routing_key).to eq 'lex.service.nested.runners.request'
     end
 
     it 'round-trips a boot batch and resolves runner and function IDs by the task engine lookup keys' do

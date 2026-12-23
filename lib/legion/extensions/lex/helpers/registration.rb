@@ -65,8 +65,12 @@ module Legion
 
           def exchange_name(previous:, name:, namespace:, runners:)
             info = runners.values.first
-            prefix = registration_prefix(namespace: namespace, info: info)
             existing = previous&.dig(:exchange)
+            # Raw builder descriptors predate route metadata. Their Dynamic
+            # callers address extension.runner.function on the name exchange.
+            return existing.to_s.empty? ? name : existing unless info.key?(:routing_key) || info.key?(:exchange)
+
+            prefix = registration_prefix(namespace: namespace, info: info)
             return existing unless [nil, '', name, prefix].include?(existing)
 
             info[:exchange] || prefix || name
@@ -99,16 +103,19 @@ module Legion
 
           def runner_route(extension:, name:, info:, previous:)
             # A shared exchange can carry routes under the component's own prefix.
+            existing = previous&.dig(:routing_key)
+            return existing unless info.key?(:routing_key)
+
             prefix = registration_prefix(namespace: extension[:namespace], info: info)
             generated = "#{prefix}.runners.#{name}" if prefix
-            existing = previous&.dig(:routing_key)
-            return existing if existing && existing != generated
+            catalog = "#{extension[:name]}.#{name}"
+            return existing unless [nil, '', generated, catalog].include?(existing)
+            return existing unless extension[:exchange] == (info[:exchange] || prefix)
+            return existing if previous && ![nil, '', name].include?(previous[:queue])
             return if info[:remote_invocable] == false || @components[extension[:namespace]]&.remote_invocable? == false
-            return if extension[:exchange] != (info[:exchange] || prefix)
-            return if previous && ![nil, '', name].include?(previous[:queue]) && existing.nil?
 
             # An explicit nil means a literal actor with its own transport binding.
-            info.fetch(:routing_key) { generated if info[:settings_path] }
+            info[:routing_key]
           end
 
           def register_functions(extensions:)

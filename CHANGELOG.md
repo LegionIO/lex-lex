@@ -7,6 +7,7 @@
 - Register loaded nested components with their owning namespaces, generated routing prefixes and local-only function policies. Preserve existing IDs, disabled records and custom routes.
 - Consume catalog messages without creating parentless subtasks. Use the one-shot sync only on older hosts without native boot registration.
 - Respect the declared exchange independently of a runner's routing prefix, including native routes bound to shared exchanges.
+- Preserve name-based Dynamic delivery for legacy descriptors without route metadata. Replaying them leaves existing explicit routes intact.
 - Read current rows through Data models and refresh static caches after registration so stale or frozen cache entries cannot break writes.
 - Exclude forwarding arguments such as `**metadata` from CLI prompts.
 
