@@ -5,7 +5,8 @@
 ### Fixed
 - Accept both a single runner hash and batches from `LexRegister`. Preserve the single-extension result and reject malformed batches before writing.
 - Register loaded nested components with their owning namespaces, generated routing prefixes and local-only function policies. Preserve existing IDs, disabled records and custom routes.
-- Consume catalog messages without creating parentless subtasks. Use the existing one-shot sync on hosts without boot publication or with transport disabled.
+- Consume catalog messages without creating parentless subtasks. Use the one-shot sync only on older hosts without native boot registration.
+- Respect the declared exchange independently of a runner's routing prefix, including native routes bound to shared exchanges.
 - Read current rows through Data models and refresh static caches after registration so stale or frozen cache entries cannot break writes.
 - Exclude forwarding arguments such as `**metadata` from CLI prompts.
 

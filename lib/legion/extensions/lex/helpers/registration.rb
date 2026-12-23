@@ -64,10 +64,18 @@ module Legion
           end
 
           def exchange_name(previous:, name:, namespace:, runners:)
-            return previous[:exchange] if previous && ![nil, '', name].include?(previous[:exchange])
+            info = runners.values.first
+            prefix = registration_prefix(namespace: namespace, info: info)
+            existing = previous&.dig(:exchange)
+            return existing unless [nil, '', name, prefix].include?(existing)
 
-            path = runners.values.first[:settings_path]
-            @components[namespace]&.amqp_prefix || (path ? Legion::Extensions::Helpers::Segments.segments_to_amqp_prefix(path) : name)
+            info[:exchange] || prefix || name
+          end
+
+          def registration_prefix(namespace:, info:)
+            return @components[namespace]&.amqp_prefix unless info[:settings_path]
+
+            Legion::Extensions::Helpers::Segments.segments_to_amqp_prefix(info[:settings_path])
           end
 
           def register_runners(extensions:)
@@ -90,13 +98,17 @@ module Legion
           end
 
           def runner_route(extension:, name:, info:, previous:)
-            generated = "#{extension[:exchange]}.runners.#{name}"
+            # A shared exchange can carry routes under the component's own prefix.
+            prefix = registration_prefix(namespace: extension[:namespace], info: info)
+            generated = "#{prefix}.runners.#{name}" if prefix
             existing = previous&.dig(:routing_key)
             return existing if existing && existing != generated
             return if info[:remote_invocable] == false || @components[extension[:namespace]]&.remote_invocable? == false
+            return if extension[:exchange] != (info[:exchange] || prefix)
+            return if previous && ![nil, '', name].include?(previous[:queue]) && existing.nil?
 
             # An explicit nil means a literal actor with its own transport binding.
-            info.fetch(:routing_key) { generated if info[:settings_path] && extension[:exchange].start_with?('lex.') }
+            info.fetch(:routing_key) { generated if info[:settings_path] }
           end
 
           def register_functions(extensions:)

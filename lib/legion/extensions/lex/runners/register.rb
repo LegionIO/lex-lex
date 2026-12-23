@@ -44,6 +44,7 @@ module Legion
             namespace = first[:extension_class].to_s
             return if name.empty? || namespace.empty?
 
+            return unless entries.values.all? { |info| info[:exchange] == first[:exchange] }
             return unless entries.all? { |key, info| valid_runner?(key: key.to_s, info: info, name: name, namespace: namespace) }
 
             { name: name, namespace: namespace, runners: entries }
@@ -54,8 +55,13 @@ module Legion
             info[:extension_name].to_s == name && info[:extension_class].to_s == namespace &&
               !key.empty? && !target.empty? && info.fetch(:runner_name, key).to_s == key &&
               (!target.start_with?('Legion::Extensions::') || target.start_with?("#{namespace}::Runners::")) &&
-              (!info[:settings_path] || info[:settings_path].is_a?(Array)) &&
+              valid_route?(info: info) &&
               valid_methods?(methods: info[:class_methods])
+          end
+
+          def valid_route?(info:)
+            (info[:settings_path].nil? || info[:settings_path].is_a?(Array)) &&
+              %i[exchange routing_key].all? { |key| info[key].nil? || (info[key].is_a?(String) && !info[key].strip.empty?) }
           end
 
           def valid_methods?(methods:)

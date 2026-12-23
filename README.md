@@ -13,10 +13,12 @@ Registration supplies the functions for the loaded extensions.
 
 ## Registration
 
-LegionIO publishes `LexRegister` with the routing key
-`extension_manager.register.save`. The `lex.register` subscription runs
-`Legion::Extensions::Lex::Runners::Register.save` through LegionIO without
-creating a task or triggering child jobs.
+With LegionIO 1.9.65, a node with connected Data and an active registry runs
+`Legion::Extensions::Lex::Runners::Register.save` through the local job engine
+at startup. The same process refreshes its static catalog cache. Nodes without
+a local registry publish `LexRegister` with the routing key
+`extension_manager.register.save` for a `lex.register` subscriber. Both paths
+avoid creating a task or triggering child jobs.
 
 The `opts:` argument accepts a runner hash or an array of runner hashes.
 A running host can also register a component directly.
@@ -35,10 +37,11 @@ errors roll back the delivery and propagate to the job engine.
 Repeated deliveries preserve IDs, custom queues and routes, disabled rows and
 local-only policies. A generated runner stores its route prefix, for example
 `lex.service.inner.runners.work`. Dispatchers append the function name.
+The exchange and the routing prefix are independent. For example, a runner
+can use `lex.service.inner.runners.work` on the shared `task` exchange.
 Literal subscriptions can have their own transport bindings.
 
-LegionIO 1.9.65 publishes the catalog on boot. Earlier hosts and nodes with
-transport disabled use the one-shot sync actor. To reconcile active components
+Earlier hosts use the one-shot sync actor. To reconcile active components
 explicitly, call `Legion::Extensions::Lex::Runners::Sync.sync`. It returns
 `success`, `synced`, `created` and `updated` for the extension rows. This operation
 does not create relationships or schedules.

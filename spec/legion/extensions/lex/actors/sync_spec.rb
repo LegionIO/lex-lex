@@ -66,16 +66,9 @@ RSpec.describe Legion::Extensions::Lex::Actor::Sync do
         expect(result).to be true
       end
 
-      it 'lets the normal registration subscriber own boot when the host publishes its catalog' do
+      it 'lets the host own registration on data-connected nodes' do
         allow(Legion::Extensions).to receive(:registration_runners)
-        allow(instance).to receive(:transport_connected?).and_return(true)
         expect(instance.enabled?).to be(false)
-      end
-
-      it 'still syncs a data-connected node with transport disabled' do
-        allow(Legion::Extensions).to receive(:registration_runners)
-        allow(instance).to receive(:transport_connected?).and_return(false)
-        expect(instance.enabled?).to be(true)
       end
     end
 

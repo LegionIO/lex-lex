@@ -131,6 +131,47 @@ RSpec.describe Legion::Extensions::Lex::Runners::Register do
       expect(Legion::Data::Model::Function.first(name: 'get').values).to include(active: false, remote_invocable: false)
     end
 
+    it 'updates an inferred exchange in place without changing the component routing prefix' do
+      runner.save(opts: component)
+      id = Legion::Data::Model::Runner.first.id
+      component[:request][:exchange] = 'task'
+      runner.save(opts: component)
+      record = Legion::Data::Model::Runner[id]
+      expect(record.extension.exchange).to eq 'task'
+      expect(record.routing_key).to eq 'lex.service.nested.runners.request'
+    end
+
+    it 'stores an explicit subscription prefix, including when the exchange differs from the component' do
+      component[:request].merge!(exchange: 'task', routing_key: 'lex.service.nested.runners.request')
+      runner.save(opts: component)
+      record = Legion::Data::Model::Runner.first
+      expect(record.extension.exchange).to eq 'task'
+      expect(record.routing_key).to eq 'lex.service.nested.runners.request'
+      component[:request][:remote_invocable] = false
+      runner.save(opts: component)
+      expect(record.refresh.routing_key).to be_nil
+      expect(record.functions_dataset.map(:remote_invocable)).to eq [false, false]
+    end
+
+    it 'preserves a manually configured exchange and queue without adding a new route' do
+      id = Legion::Data::Model::Extension.insert(name: 'service_nested', namespace: component[:request][:extension_class], exchange: 'manual')
+      Legion::Data::Model::Runner.insert(extension_id: id, name: 'request', queue: 'legacy')
+      component[:request].merge!(exchange: 'task', routing_key: 'lex.service.nested.runners.request')
+      runner.save(opts: component)
+      expect(Legion::Data::Model::Extension[id].exchange).to eq 'manual'
+      expect(Legion::Data::Model::Runner.first.values).to include(queue: 'legacy', routing_key: nil)
+    end
+
+    it 'rejects invalid or inconsistent exchange details without writing' do
+      opts[:health][:exchange] = 'other'
+      expect(runner.save(opts: opts)[:success]).to be(false)
+      component[:request][:exchange] = '  '
+      expect(runner.save(opts: component)[:success]).to be(false)
+      component[:request].merge!(exchange: 'task', routing_key: [])
+      expect(runner.save(opts: component)[:success]).to be(false)
+      expect(Legion::Data::Model::Extension.count).to eq 0
+    end
+
     it 'does not make local-only runners remotely invocable' do
       component[:request][:remote_invocable] = false
       runner.save(opts: component)

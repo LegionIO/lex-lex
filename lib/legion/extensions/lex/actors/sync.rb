@@ -27,10 +27,10 @@ module Legion
             false
           end
 
-          # Hosts before 1.9.65 do not publish the boot catalog. Retire this
-          # fallback when all supported hosts publish registration_runners.
-          def enabled? # rubocop:disable Legion/Extension/ActorEnabledSideEffects -- both connection predicates read settings only.
-            data_connected? == true && !(Legion::Extensions.respond_to?(:registration_runners) && transport_connected?)
+          # Remove this fallback once LegionIO 1.9.65 is the minimum host.
+          # That host registers through the local runner, even without transport.
+          def enabled? # rubocop:disable Legion/Extension/ActorEnabledSideEffects -- data_connected? only reads the connection flag.
+            data_connected? == true && !Legion::Extensions.respond_to?(:registration_runners)
           end
 
           def delay
