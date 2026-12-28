@@ -97,7 +97,7 @@ module Legion
               end
             end
             created, = write(model: model, previous: previous, rows: rows) { |row| row.merge(queue: row[:name], uri: row[:name]) }
-            @runners = created.positive? ? dataset.to_hash(%i[extension_id name]) : previous
+            @runners = created.positive? ? dataset.to_hash(%i[extension_id name]) : previous.merge(rows) { |_, old, row| old.merge(row) }
             @counts[:runners] = rows.size
           end
 
@@ -121,11 +121,16 @@ module Legion
           def register_functions(extensions:)
             model = Legion::Data::Model::Function
             previous = model.where(runner_id: @runners.values.map { |row| row[:id] })
-                            .select(:id, :runner_id, :name, :args, :remote_invocable).naked.to_hash(%i[runner_id name])
+                            .select(:id, :runner_id, :name, :args, :active, :remote_invocable).naked.to_hash(%i[runner_id name])
             rows = {}
             extensions.each do |entry|
               extension_id = @extensions.fetch(entry[:name]).fetch(:id)
               component = @components[entry[:namespace]]
+              admitted = if component && Legion::Extensions.respond_to?(:registration_runners)
+                           Legion::Extensions.registration_runners(component: component)
+                         else
+                           {}
+                         end
               entry[:runners].each do |name, info|
                 runner_id = @runners.fetch([extension_id, name.to_s]).fetch(:id)
                 local_runner = component&.runners&.dig(name.to_sym, :runner_module)
@@ -133,7 +138,9 @@ module Legion
                 info[:class_methods]&.each do |method, details|
                   key = [runner_id, method.to_s]
                   enabled = remote && local_runner&.definition_for(method)&.dig(:remote_invocable) != false
-                  rows[key] = function_row(key: key, details: details, remote: enabled, previous: previous[key])
+                  local = current_local_subscription?(extension: @extensions.fetch(entry[:name]), runner: @runners.fetch([extension_id, name.to_s]),
+                                                      method: method, requested: info, registered: admitted[name.to_sym])
+                  rows[key] = function_row(key: key, details: details, remote: enabled, previous: previous[key], local: local)
                 end
               end
             end
@@ -141,14 +148,28 @@ module Legion
             @counts[:functions] = rows.size
           end
 
-          def function_row(key:, details:, remote:, previous:)
+          def function_row(key:, details:, remote:, previous:, local:)
             args = previous&.dig(:args)
             if details&.dig(:args)
               arguments = Legion::Extensions::Lex::Runners::Function.build_args(raw_args: details[:args])
               args = json_dump(arguments.fetch(:formatted_args))
             end
-            callable = remote && previous&.dig(:remote_invocable) != false && details&.dig(:remote_invocable) != false
+            prior_allowed = previous&.dig(:remote_invocable) != false || (previous[:active] == true && local)
+            callable = remote && prior_allowed && details&.dig(:remote_invocable) != false
             { runner_id: key.first, name: key.last, args: args, remote_invocable: callable }
+          end
+
+          # Only the loaded host's admitted subscription can restore derived
+          # availability. A remote descriptor or a disabled/custom row cannot.
+          def current_local_subscription?(extension:, runner:, method:, requested:, registered:)
+            return false unless extension[:active] == true && runner[:active] == true && registered.is_a?(Hash)
+            return false unless requested[:remote_invocable] == true && requested.dig(:class_methods, method, :remote_invocable) == true
+            return false unless registered[:remote_invocable] == true && registered.dig(:class_methods, method.to_sym, :remote_invocable) == true
+            return false unless registered[:routing_key].is_a?(String) && !registered[:routing_key].empty?
+
+            exchange = registered[:exchange] || registration_prefix(namespace: extension[:namespace], info: registered)
+            runner[:namespace] == registered[:runner_class].to_s && runner[:routing_key] == registered[:routing_key] &&
+              extension[:exchange] == exchange
           end
 
           # Keep existing primary keys, active flags and operator-owned columns.

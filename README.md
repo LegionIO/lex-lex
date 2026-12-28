@@ -41,6 +41,13 @@ The exchange and the routing prefix are independent. For example, a runner
 can use `lex.service.inner.runners.work` on the shared `task` exchange.
 Literal subscriptions can have their own transport bindings.
 
+An active function can recover a stale non-remote registration when the loaded
+host explicitly admits that same method and its exact stored subscription route
+and exchange. A remote descriptor alone cannot restore availability. Disabled
+extension, runner and function rows, current local-only policies and custom
+destinations remain unchanged.
+
+
 An older producer can send raw builder descriptors with `settings_path` and
 no routing metadata. For a new entry this keeps the original extension-name
 exchange and the `extension.runner.function` key used by Dynamic. A replay

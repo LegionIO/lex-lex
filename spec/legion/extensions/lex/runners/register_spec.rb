@@ -170,6 +170,75 @@ RSpec.describe Legion::Extensions::Lex::Runners::Register do
       expect(Legion::Data::Model::Function.first(name: 'get').values).to include(active: false, remote_invocable: false)
     end
 
+    context 'when an admitted local subscription returns after a disabled registration' do
+      let(:native_registration) do
+        {
+          request: component.fetch(:request).merge(
+            remote_invocable: true,
+            class_methods:    {
+              get:  { args: [%i[keyreq path], %i[keyrest **]], remote_invocable: true },
+              ping: { args: [], remote_invocable: false }
+            }
+          )
+        }
+      end
+      let(:local_runner) { double(definition_for: nil) }
+      let(:loaded_component) do
+        double(name: component[:request][:extension_class], remote_invocable?: true,
+               runners: { request: { runner_module: local_runner } })
+      end
+
+      before do
+        runner.save(opts: { request: component[:request].merge(remote_invocable: false, routing_key: nil) })
+        allow(Legion::Extensions::Lex::Helpers::Registration).to receive(:loaded_components).and_return([loaded_component])
+        allow(Legion::Extensions).to receive(:registration_runners).with(component: loaded_component).and_return(native_registration)
+      end
+
+      it 'restores the same active function and route without enabling a declared local-only method' do
+        original = Legion::Data::Model::Function.first(name: 'get')
+        original_id = original.id
+        expect(original.remote_invocable).to be(false)
+
+        expect(runner.save(opts: Legion::JSON.load(Legion::JSON.dump(native_registration)))[:success]).to be(true)
+        restored = Legion::Data::Model::Function.where(id: original_id).first
+        expect(restored.values).to include(active: true, remote_invocable: true)
+        expect(restored.runner.routing_key).to eq(native_registration[:request][:routing_key])
+        expect(Legion::Data::Model::Function.first(name: 'ping').remote_invocable).to be(false)
+        expect(Legion::Data::Model::Function.count).to eq(2)
+      end
+
+      it 'does not let a remote descriptor restore availability without a loaded owner' do
+        allow(Legion::Extensions::Lex::Helpers::Registration).to receive(:loaded_components).and_return([])
+        runner.save(opts: native_registration)
+        expect(Legion::Data::Model::Function.first(name: 'get').remote_invocable).to be(false)
+      end
+
+      it 'does not restore a method that the loaded host still declares local-only' do
+        denied = Marshal.load(Marshal.dump(native_registration))
+        denied[:request][:class_methods][:get][:remote_invocable] = false
+        allow(Legion::Extensions).to receive(:registration_runners).with(component: loaded_component).and_return(denied)
+
+        runner.save(opts: native_registration)
+        expect(Legion::Data::Model::Function.first(name: 'get').remote_invocable).to be(false)
+      end
+
+      [Legion::Data::Model::Extension, Legion::Data::Model::Runner, Legion::Data::Model::Function].each do |model|
+        it "preserves an operator-disabled #{model.name.split('::').last.downcase}" do
+          model.dataset.update(active: false)
+          runner.save(opts: native_registration)
+          expect(model.first.active).to be(false)
+          expect(Legion::Data::Model::Function.first(name: 'get').remote_invocable).to be(false)
+        end
+      end
+
+      it 'preserves a custom destination and does not claim it is the admitted local subscription' do
+        Legion::Data::Model::Runner.dataset.update(queue: 'custom', routing_key: 'custom.route')
+        runner.save(opts: native_registration)
+        expect(Legion::Data::Model::Runner.first.values).to include(queue: 'custom', routing_key: 'custom.route')
+        expect(Legion::Data::Model::Function.first(name: 'get').remote_invocable).to be(false)
+      end
+    end
+
     it 'updates an inferred exchange in place without changing the component routing prefix' do
       runner.save(opts: component)
       id = Legion::Data::Model::Runner.first.id

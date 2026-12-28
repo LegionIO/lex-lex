@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.8] - 2026-12-28
+
+### Fixed
+- Restore an active function's derived remote availability when the loaded host admits its exact subscription again. Require matching local function policy, routing key and exchange; remote descriptors alone cannot clear a previous denial.
+- Preserve disabled catalog rows, current local-only declarations and custom destinations during reconciliation. Keep existing function and relationship identities.
+
 ## [0.3.7] - 2026-12-23
 
 ### Fixed
