@@ -107,6 +107,18 @@ RSpec.describe Legion::Extensions::Lex::Runners::Register do
       }
     end
 
+    let(:native_registration) do
+      {
+        request: component.fetch(:request).merge(
+          remote_invocable: true,
+          class_methods:    {
+            get:  { args: [%i[keyreq path], %i[keyrest **]], remote_invocable: true },
+            ping: { args: [], remote_invocable: false }
+          }
+        )
+      }
+    end
+
     it 'preserves the name exchange for a legacy builder hash even when it supplies a settings path' do
       component[:request].delete(:routing_key)
       [component, [component]].each do |payload|
@@ -159,6 +171,96 @@ RSpec.describe Legion::Extensions::Lex::Runners::Register do
       expect(Legion::Data::Model::Function.count).to eq 5
     end
 
+    it 'retains nested registration policy after reopening the Data connection' do
+      models = [Legion::Data::Model::Extension, Legion::Data::Model::Runner, Legion::Data::Model::Function]
+      original_connection = Legion::Data::Connection.sequel
+      original_model_database = Sequel::Model.db
+      original_datasets = models.to_h { |model| [model, model.dataset] }
+      database = nil
+      replacement = nil
+
+      begin
+        Dir.mktmpdir('lex-lex-registration-') do |directory|
+          path = File.join(directory, 'registration.sqlite3')
+          database = Sequel.sqlite(path, keep_reference: false)
+          migrations = File.join(Gem.loaded_specs.fetch('legion-data').full_gem_path, 'lib/legion/data/migrations')
+          Sequel::Migrator.run(database, migrations, target: 6)
+          Sequel::Migrator.run(database, migrations, current: 48, target: 50)
+          Sequel::Migrator.run(database, migrations, current: 56, target: 57)
+
+          models.each do |model|
+            cached_model = Class.new(model)
+            cached_model.plugin :static_cache
+            cached_model.set_dataset(database.dataset.clone(original_datasets.fetch(model).opts))
+            stub_const(model.name, cached_model)
+          end
+          Legion::Data::Connection.sequel = database
+          Sequel::Model.db = database
+
+          batch = Legion::JSON.load(Legion::JSON.dump([opts, native_registration]))
+          2.times do
+            expect(runner.save(opts: batch)).to eq(success: true, extensions: 2, runners: 3, functions: 5)
+          end
+
+          extension_model = Legion::Data::Model::Extension
+          runner_model = Legion::Data::Model::Runner
+          function_model = Legion::Data::Model::Function
+          ordinary_extension = extension_model.where(namespace: 'Legion::Extensions::Http').first
+          ordinary_runner = runner_model.where(extension_id: ordinary_extension.id, name: 'request').first
+          ordinary_function = function_model.where(runner_id: ordinary_runner.id, name: 'get').first
+          nested_extension = extension_model.where(namespace: component[:request][:extension_class]).first
+          nested_runner = runner_model.where(extension_id: nested_extension.id, name: 'request').first
+          nested_get = function_model.where(runner_id: nested_runner.id, name: 'get').first
+          nested_ping = function_model.where(runner_id: nested_runner.id, name: 'ping').first
+          ids = [ordinary_extension.id, ordinary_runner.id, ordinary_function.id,
+                 nested_extension.id, nested_runner.id, nested_get.id, nested_ping.id]
+
+          function_model.where(id: ordinary_function.id).update(active: false)
+          runner_model.where(id: ordinary_runner.id).update(queue: 'custom', routing_key: 'custom.route')
+          Legion::Data.reload_static_cache
+
+          database.disconnect
+          database = nil
+          replacement = Sequel.sqlite(path, keep_reference: false)
+          Legion::Data::Connection.sequel = replacement
+          Sequel::Model.db = replacement
+          models.each do |model|
+            Legion::Data::Model.const_get(model.name.split('::').last, false).set_dataset(
+              replacement.dataset.clone(original_datasets.fetch(model).opts)
+            )
+          end
+          Legion::Data.reload_static_cache
+
+          expect(runner.save(opts: batch)).to eq(success: true, extensions: 2, runners: 3, functions: 5)
+
+          ordinary_extension = extension_model.where(namespace: 'Legion::Extensions::Http').first
+          ordinary_runner = runner_model.where(extension_id: ordinary_extension.id, name: 'request').first
+          ordinary_function = function_model.where(runner_id: ordinary_runner.id, name: 'get').first
+          nested_extension = extension_model.where(namespace: component[:request][:extension_class]).first
+          nested_runner = runner_model.where(extension_id: nested_extension.id, name: 'request').first
+          nested_get = function_model.where(runner_id: nested_runner.id, name: 'get').first
+          nested_ping = function_model.where(runner_id: nested_runner.id, name: 'ping').first
+
+          expect([ordinary_extension.id, ordinary_runner.id, ordinary_function.id,
+                  nested_extension.id, nested_runner.id, nested_get.id, nested_ping.id]).to eq(ids)
+          expect([extension_model.count, runner_model.count, function_model.count]).to eq([2, 3, 5])
+          expect(ordinary_extension.exchange).to eq('http')
+          expect(ordinary_runner.values).to include(queue: 'custom', routing_key: 'custom.route')
+          expect(ordinary_function.active).to be(false)
+          expect(nested_extension.exchange).to eq('lex.service.nested')
+          expect(nested_runner.routing_key).to eq('lex.service.nested.runners.request')
+          expect(Legion::JSON.load(nested_get.args)).to eq(path: 'keyreq')
+          expect(nested_ping.remote_invocable).to be(false)
+        end
+      ensure
+        database&.disconnect
+        replacement&.disconnect
+        Legion::Data::Connection.sequel = original_connection
+        Sequel::Model.db = original_model_database
+        models.each { |model| model.set_dataset(original_datasets.fetch(model)) }
+      end
+    end
+
     it 'preserves operator choices on repeated registration' do
       runner.save(opts: component)
       Legion::Data::Model::Extension.first.update(active: false, exchange: 'custom')
@@ -171,17 +273,6 @@ RSpec.describe Legion::Extensions::Lex::Runners::Register do
     end
 
     context 'when an admitted local subscription returns after a disabled registration' do
-      let(:native_registration) do
-        {
-          request: component.fetch(:request).merge(
-            remote_invocable: true,
-            class_methods:    {
-              get:  { args: [%i[keyreq path], %i[keyrest **]], remote_invocable: true },
-              ping: { args: [], remote_invocable: false }
-            }
-          )
-        }
-      end
       let(:local_runner) { double(definition_for: nil) }
       let(:loaded_component) do
         double(name: component[:request][:extension_class], remote_invocable?: true,
