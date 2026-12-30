@@ -231,7 +231,10 @@ RSpec.describe Legion::Extensions::Lex::Runners::Register do
           end
           Legion::Data.reload_static_cache
 
+          expect(replacement).to receive(:transaction).at_least(:once).and_call_original
           expect(runner.save(opts: batch)).to eq(success: true, extensions: 2, runners: 3, functions: 5)
+          expect(models.map { |model| Legion::Data::Model.const_get(model.name.split('::').last, false).dataset.db })
+            .to all(be(replacement))
 
           ordinary_extension = extension_model.where(namespace: 'Legion::Extensions::Http').first
           ordinary_runner = runner_model.where(extension_id: ordinary_extension.id, name: 'request').first
