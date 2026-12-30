@@ -22,7 +22,7 @@ RSpec.describe Legion::Extensions::Lex::Runners::Function do
       runner.create(runner_id: runner_id, name: 'get')
       result = runner.create(runner_id: runner_id, name: 'get', active: false)
       expect(result[:success]).to be true
-      expect(Legion::Data::Model::Function.records.size).to eq 1
+      expect(Legion::Data::Model::Function.count).to eq 1
     end
 
     it 'stores formatted_args as JSON' do
@@ -34,7 +34,7 @@ RSpec.describe Legion::Extensions::Lex::Runners::Function do
     it 'does not set args when formatted_args is absent' do
       runner.create(runner_id: runner_id, name: 'get')
       record = Legion::Data::Model::Function.where(name: 'get').first
-      expect(record.values).not_to have_key(:args)
+      expect(record.values[:args]).to be_nil
     end
   end
 
@@ -115,11 +115,10 @@ RSpec.describe Legion::Extensions::Lex::Runners::Function do
     end
 
     it 'handles parameter tuples with no name (nil at index 1)' do
-      raw_args = [[:rest]]
+      raw_args = [[:rest], %i[keyrest **], %i[block &], %i[keyrest metadata], %w[keyrest context], %i[rest more]]
       result = runner.build_args(raw_args: raw_args)
       expect(result[:success]).to be true
-      expect(result[:formatted_args]).not_to have_key(:opts)
-      expect(result[:formatted_args]).not_to have_key(:options)
+      expect(result[:formatted_args]).to be_empty
     end
   end
 

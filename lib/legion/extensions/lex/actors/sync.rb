@@ -27,16 +27,14 @@ module Legion
             false
           end
 
-          def enabled? # rubocop:disable Legion/Extension/ActorEnabledSideEffects
-            return false unless defined?(Legion::Settings)
-
-            Legion::Settings[:data][:connected] == true
-          rescue StandardError => _e
-            false
+          # Remove this fallback once LegionIO 1.9.65 is the minimum host.
+          # That host registers through the local runner, even without transport.
+          def enabled? # rubocop:disable Legion/Extension/ActorEnabledSideEffects -- data_connected? only reads the connection flag.
+            data_connected? == true && !Legion::Extensions.respond_to?(:registration_runners)
           end
 
           def delay
-            5.0
+            settings[:sync_delay_seconds]
           end
         end
       end

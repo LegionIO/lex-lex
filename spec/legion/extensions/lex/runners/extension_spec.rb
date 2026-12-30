@@ -14,7 +14,7 @@ RSpec.describe Legion::Extensions::Lex::Runners::Extension do
       runner.create(name: 'http', namespace: 'Legion::Extensions::Http')
       result = runner.create(name: 'http', namespace: 'Legion::Extensions::HttpV2')
       expect(result[:success]).to be true
-      expect(Legion::Data::Model::Extension.records.size).to eq 1
+      expect(Legion::Data::Model::Extension.count).to eq 1
     end
 
     it 'defaults exchange and uri to name' do
